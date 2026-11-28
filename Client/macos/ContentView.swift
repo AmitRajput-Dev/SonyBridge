@@ -104,6 +104,9 @@ struct ContentView: View {
         if model.supportsDsee {
             dseeCard
         }
+        if model.hasSoundQualityMode {
+            soundQualityCard
+        }
         if model.hasAdaptiveVolume || model.hasSpeakToChat || model.hasAutoPowerOff || model.hasMultipointSetting {
             settingsCard
         }
@@ -242,6 +245,25 @@ struct ContentView: View {
                 Text("DSEE").font(.system(size: 14, weight: .semibold)).foregroundColor(palette.primary)
                 Text("Upscale compressed audio").font(.system(size: 11)).foregroundColor(palette.secondary)
             }
+        }
+        .themedCard()
+    }
+
+    private var soundQualityCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            cardTitle("Bluetooth Connection")
+            Picker("Connection priority", selection: Binding(
+                get: { model.prioritizeSoundQuality }, set: { model.setPrioritizeSoundQuality($0) }
+            )) {
+                Text("Sound Quality").tag(true)
+                Text("Stable Connection").tag(false)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .disabled(model.changingSoundQualityMode)
+            Text("The headphones reconnect to apply this.")
+                .font(.system(size: 11))
+                .foregroundColor(palette.secondary)
         }
         .themedCard()
     }

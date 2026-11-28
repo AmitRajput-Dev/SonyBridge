@@ -67,6 +67,9 @@ final class HeadphonesModel: ObservableObject {
     }
     @Published var hasAdaptiveVolume = false
     @Published var adaptiveVolume = false
+    @Published var hasSoundQualityMode = false
+    @Published var prioritizeSoundQuality = true
+    @Published private(set) var changingSoundQualityMode = false
     @Published var deviceMac = ""
     @Published var protocolVersion = ""
 
@@ -92,6 +95,7 @@ final class HeadphonesModel: ObservableObject {
 
     private var pollTimer: Timer?
     private var dynamicTimer: Timer?
+    private var expectedQualityResetUntil: Date?
 
     // Slider-drag coalescing (mirrors the ImGui in-flight gate in CrossPlatformGUI).
     // While an exchange is in flight, only the latest value is remembered; when the
@@ -144,6 +148,10 @@ final class HeadphonesModel: ObservableObject {
             self.speakToChat = self.bridge.speakToChat
             self.hasAdaptiveVolume = self.bridge.hasAdaptiveVolume
             self.adaptiveVolume = self.bridge.adaptiveVolume
+            self.hasSoundQualityMode = self.bridge.hasSoundQualityMode
+            if !self.changingSoundQualityMode {
+                self.prioritizeSoundQuality = self.bridge.prioritizeSoundQuality
+            }
             self.syncMultipointFromBridge()
             // Speak-to-Chat capability is only confirmed by the probeCapabilities pass
             // (the second completion), so this stays armed until then and fires at most
@@ -230,6 +238,22 @@ final class HeadphonesModel: ObservableObject {
         adaptiveVolume = on
         errorMessage = nil
         bridge.setAdaptiveVolume(on) { ok, error in if !ok, let e = error { self.errorMessage = e } }
+    }
+
+    func setPrioritizeSoundQuality(_ on: Bool) {
+        guard hasSoundQualityMode, !changingSoundQualityMode, prioritizeSoundQuality != on else { return }
+        changingSoundQualityMode = true
+        prioritizeSoundQuality = on
+        errorMessage = nil
+        bridge.setPrioritizeSoundQuality(on) { ok, error in
+            guard self.changingSoundQualityMode else { return }
+            self.changingSoundQualityMode = false
+            self.expectedQualityResetUntil = ok ? Date().addingTimeInterval(5) : nil
+            if !ok {
+                self.prioritizeSoundQuality = self.bridge.prioritizeSoundQuality
+                if let error = error { self.errorMessage = error }
+            }
+        }
     }
 
     func setMultipoint(_ on: Bool) {
@@ -338,6 +362,8 @@ final class HeadphonesModel: ObservableObject {
     }
 
     func disconnect() {
+        changingSoundQualityMode = false
+        expectedQualityResetUntil = nil
         stopWatchingConnection()
         stopDynamicPolling()
         pendingPush = nil
@@ -354,11 +380,14 @@ final class HeadphonesModel: ObservableObject {
     private func startWatchingConnection() {
         stopWatchingConnection()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
+            guard let self = self, !self.changingSoundQualityMode else { return }
             if self.connected && !self.bridge.connected {
                 self.connected = false
                 self.deviceName = ""
-                self.errorMessage = "Headphones disconnected."
+                self.errorMessage = (self.expectedQualityResetUntil ?? .distantPast) > Date()
+                    ? "Sound quality mode changed. Connect again in a few seconds."
+                    : "Headphones disconnected."
+                self.expectedQualityResetUntil = nil
                 self.stopWatchingConnection()
                 self.stopDynamicPolling()
                 // Release the dead session too, so a reconnect starts clean and the device list doesn't
@@ -424,6 +453,7 @@ final class HeadphonesModel: ObservableObject {
         assignIfChanged(\.supportsVpt, bridge.supportsVpt)
         assignIfChanged(\.supportsEqualizer, bridge.supportsEqualizer)
         assignIfChanged(\.supportsDsee, bridge.supportsDsee)
+        assignIfChanged(\.hasSoundQualityMode, bridge.hasSoundQualityMode)
         assignIfChanged(\.maxAmbientLevel, bridge.maxAmbientLevel)
         assignIfChanged(\.mode, bridge.mode)
         let level = bridge.ambientLevel

@@ -34,6 +34,8 @@ int BluetoothWrapper::sendCommand(const std::vector<char>& bytes, DATA_TYPE data
 	std::lock_guard guard(this->_connectorMtx);
 	auto data = CommandSerializer::packageDataForBt(bytes, dataType, this->_seqNumber++);
 	auto bytesSent = this->_connector->send(data.data(), data.size());
+	if (bytesSent != static_cast<int>(data.size()))
+		throw RecoverableException("Could not write the complete Bluetooth command", true);
 
 	this->_waitForAck();
 
@@ -145,10 +147,11 @@ CommandSerializer::Message BluetoothWrapper::_readMessage()
 		{
 			numRecvd = this->_connector->recv(buf, sizeof(buf));
 		}
-		if (numRecvd <= 0)
+		if (numRecvd == 0)
 		{
-			throw RecoverableException("Bluetooth connection closed while reading a frame", true);
+			throw BluetoothReadDisconnected("Bluetooth connection closed while reading a frame", true);
 		}
+		if (numRecvd < 0) throw RecoverableException("Failed to read a Bluetooth frame", true);
 
 		// Every 60/61/62 inside a frame is escaped, so a START_MARKER can only ever begin one. That makes
 		// resyncing unambiguous, which is what matters after a brief link glitch garbles or truncates a

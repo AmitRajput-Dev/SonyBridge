@@ -69,6 +69,8 @@ typedef NS_ENUM(NSInteger, SHCAmbientMode) {
 @property (nonatomic, readonly) BOOL speakToChat;
 @property (nonatomic, readonly) BOOL hasAdaptiveVolume;
 @property (nonatomic, readonly) BOOL adaptiveVolume;
+@property (nonatomic, readonly) BOOL hasSoundQualityMode;
+@property (nonatomic, readonly) BOOL prioritizeSoundQuality; // NO = prioritize stable connection
 
 // Multipoint (v2 devices that answered the reads on connect or on refreshMultipoint).
 @property (nonatomic, readonly) BOOL hasPairedDevices;
@@ -110,6 +112,10 @@ typedef NS_ENUM(NSInteger, SHCAmbientMode) {
 - (void)setSpeakToChat:(BOOL)enabled completion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
 - (void)setAdaptiveVolume:(BOOL)enabled completion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
 - (void)setMultipoint:(BOOL)enabled completion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
+
+// Switches the Bluetooth connection priority. The headphones re-negotiate the audio link, so the
+// connection normally drops a moment after this returns - that is the device working as intended.
+- (void)setPrioritizeSoundQuality:(BOOL)prioritize completion:(void (^)(BOOL ok, NSString * _Nullable error))completion;
 
 // Re-reads the fast-changing state (ambient/NC, level, EQ, DSEE) so changes made with the headphone's
 // own button show up in the app. Called on a timer while connected.

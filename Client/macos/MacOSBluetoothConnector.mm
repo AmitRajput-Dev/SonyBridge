@@ -63,7 +63,8 @@ int MacOSBluetoothConnector::send(char* buf, size_t length)
         channel = (__bridge IOBluetoothRFCOMMChannel*)rfcommchannel;
     }
     if (channel == nil) throw RecoverableException("Bluetooth connection is closed", false);
-    [channel writeSync:(void*)buf length:length];
+    if ([channel writeSync:(void*)buf length:length] != kIOReturnSuccess)
+        throw RecoverableException("Could not write to the headphones", true);
     return (int)length;
 }
 
@@ -216,7 +217,7 @@ int MacOSBluetoothConnector::recv(char* buf, size_t length)
     bool gotData = receiveDataConditionVariable.wait_for(g, std::chrono::milliseconds(2500),
         [this]{ return !receivedBytes.empty() || !running; });
     if (!running && receivedBytes.empty()) {
-        throw RecoverableException("Bluetooth connection closed", false);
+        throw BluetoothReadDisconnected("Bluetooth connection closed", false);
     }
     if (!gotData || receivedBytes.empty()) {
         throw RecoverableException("recv timed out", false);

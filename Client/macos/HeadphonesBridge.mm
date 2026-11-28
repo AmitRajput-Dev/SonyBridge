@@ -162,6 +162,8 @@ static NSString *SHCNormalizedAddress(NSString *address) {
 - (BOOL)speakToChat { return _hp && _hp->getSpeakToChat(); }
 - (BOOL)hasAdaptiveVolume { return _hp && _hp->hasAdaptiveVolume(); }
 - (BOOL)adaptiveVolume { return _hp && _hp->getAdaptiveVolume(); }
+- (BOOL)hasSoundQualityMode { return _hp && _hp->hasSoundQualityMode(); }
+- (BOOL)prioritizeSoundQuality { return _hp && _hp->getSoundQualityMode() == PRIOR_MODE::SOUND_QUALITY; }
 
 - (BOOL)hasPairedDevices { return _hp && _hp->hasPairedDevices(); }
 - (BOOL)hasPlaybackPinState { return _hp && _hp->hasPlaybackPinState(); }
@@ -537,6 +539,18 @@ static NSString *_Nullable SHCSourceSwitchError(int result) {
     dispatch_async(_cmdQueue, ^{
         NSString *error = nil; BOOL ok = YES;
         try { hp->setAdaptiveVolume(enabled); } catch (std::exception &exc) { ok = NO; error = @(exc.what()); }
+        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, error); });
+    });
+}
+
+- (void)setPrioritizeSoundQuality:(BOOL)prioritize completion:(void (^)(BOOL, NSString * _Nullable))completion {
+    if (!_hp || !self.connected) { completion(NO, @"Not connected."); return; }
+    auto hp = _hp;
+    dispatch_async(_cmdQueue, ^{
+        NSString *error = nil; BOOL ok = YES;
+        try {
+            hp->setSoundQualityMode(prioritize ? PRIOR_MODE::SOUND_QUALITY : PRIOR_MODE::STABLE_CONNECTION);
+        } catch (std::exception &exc) { ok = NO; error = @(exc.what()); }
         dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, error); });
     });
 }

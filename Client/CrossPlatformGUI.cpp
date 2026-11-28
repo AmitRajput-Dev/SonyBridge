@@ -52,6 +52,8 @@ bool CrossPlatformGUI::performGUIPass()
 			{
 				this->_drawEqualizer();
 				this->_drawDsee();
+				if (this->_probed)
+					this->_drawSoundQualityMode();
 			}
 			this->_drawOptionalFeatures();
 			if (!this->_isV2())
@@ -531,6 +533,31 @@ void CrossPlatformGUI::_drawDsee()
 		bool v = this->_uiDsee;
 		this->_sendFeatureCommand([this, v]() { this->_headphones.setDsee(v); });
 	}
+
+	this->_endCard();
+}
+
+void CrossPlatformGUI::_drawSoundQualityMode()
+{
+	if (!this->_headphones.hasSoundQualityMode())
+		return;
+
+	if (!this->_beginCard("##sqmode")) { this->_endCard(); return; }
+	this->_cardTitle("Bluetooth Connection");
+
+	if (this->_headphones.hasCodec())
+		ImGui::TextDisabled("Current codec: %s", this->_headphones.getCodec().c_str());
+
+	int mode = static_cast<int>(this->_headphones.getSoundQualityMode());
+	ImGui::BeginDisabled(this->_featureCommandFuture.valid());
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+	if (ImGui::Combo("##sqprio", &mode, "Prioritize Sound Quality\0Prioritize Stable Connection\0\0"))
+	{
+		this->_sendFeatureCommand([this, mode]() { this->_headphones.setSoundQualityMode(static_cast<PRIOR_MODE>(mode)); });
+	}
+	ImGui::EndDisabled();
+
+	ImGui::TextDisabled("The headphones reconnect to apply this.");
 
 	this->_endCard();
 }

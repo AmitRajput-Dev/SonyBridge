@@ -99,6 +99,7 @@ int WindowsBluetoothConnector::send(char* buf, size_t length)
 		{
 			throw RecoverableException("Couldn't send (" + std::to_string(WSAGetLastError()) + ")", true);
 		}
+		if (sent == 0) throw RecoverableException("The connection closed during the write.", true);
 		total += static_cast<size_t>(sent);
 	}
 	return static_cast<int>(total);
@@ -116,11 +117,13 @@ int WindowsBluetoothConnector::recv(char* buf, size_t length)
 	if (bytesReceived == 0)
 	{
 		// Graceful close by the headphones. Without this the caller loops on an empty buffer forever.
-		throw RecoverableException("The headphones closed the connection.", true);
+		throw BluetoothReadDisconnected("The headphones closed the connection.", true);
 	}
 	if (bytesReceived == SOCKET_ERROR)
 	{
 		int err = WSAGetLastError();
+		if (err == WSAECONNRESET || err == WSAECONNABORTED)
+			throw BluetoothReadDisconnected("The headphones closed the connection.", true);
 		// A recv timeout is expected during capability probing - surface it as recoverable WITHOUT forcing a
 		// disconnect, so an unanswered optional-feature GET just hides that feature instead of dropping the link.
 		if (err == WSAETIMEDOUT)
