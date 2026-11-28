@@ -108,9 +108,12 @@ public:
 
 		Buffer body(frame.begin() + 1, frame.end() - 1);
 		auto message = CommandSerializer::unpackBtMessage(body);
+		if (message.dataType == DATA_TYPE::ACK && onHostAck) onHostAck();
 		if (message.dataType != DATA_TYPE::DATA_MDR) return static_cast<int>(length);
 
+		if (message.seqNumber > 1) throw std::runtime_error("v2 command sequence must be a single bit");
 		sentPayloads.push_back(message.payload);
+		sentSequences.push_back(message.seqNumber);
 		auto response = reply ? reply(message.payload) : Buffer{};
 		if (connected && sendAck) queue({}, DATA_TYPE::ACK, 1 - message.seqNumber);
 		if (!response.empty()) queue(response, DATA_TYPE::DATA_MDR, 0);
@@ -135,7 +138,9 @@ public:
 	SonyProtocolVersion getProtocolVersion() noexcept override { return SonyProtocolVersion::V2; }
 
 	std::vector<Buffer> sentPayloads;
+	std::vector<unsigned char> sentSequences;
 	std::function<Buffer(const Buffer&)> reply;
+	std::function<void()> onHostAck;
 	bool sendAck = true;
 
 	bool sent(const Buffer& payload) const
@@ -143,12 +148,12 @@ public:
 		return std::find(sentPayloads.begin(), sentPayloads.end(), payload) != sentPayloads.end();
 	}
 
-private:
 	void queue(const Buffer& payload, DATA_TYPE type, unsigned char sequence)
 	{
 		incoming.push_back(CommandSerializer::packageDataForBt(payload, type, sequence));
 	}
 
+private:
 	bool connected = true;
 	std::deque<Buffer> incoming;
 };
@@ -318,6 +323,27 @@ int main()
 		"multipoint ON must reuse the fixed apply commit 98 00 06 01");
 	require(ult900n.getMultipointEnabled(), "multipoint ON was not mirrored locally");
 
+	{
+		auto fake = std::make_unique<FakeV2Connector>();
+		auto* link = fake.get();
+		BluetoothWrapper transport(std::move(fake));
+		const Buffer set = bytes({ 0xe8, 0x02, 0x01 });
+		link->sendAck = false;
+		expectRecoverable([&] { transport.sendCommand(set); }, "first SET must time out");
+		link->queue({}, DATA_TYPE::ACK, 1); // ACK for the first SET (seq 0)
+		expectRecoverable([&] { transport.sendCommand(set); }, "a late ACK confirmed the wrong SET");
+
+		link->queue({}, DATA_TYPE::ACK, 0); // ACK for the second SET (seq 1)
+		link->reply = [](const Buffer&) { return bytes({ 0xe7, 0x02, 0x01 }); };
+		transport.sendCommandAndReadResponse(bytes({ 0xe6, 0x02 }), 0xe7, 0x02);
+		link->reply = {};
+		link->queue({}, DATA_TYPE::ACK, 1); // stale ACK before the matching one
+		link->sendAck = true;
+		transport.sendCommand(set);
+		require(link->sentSequences == std::vector<unsigned char>({ 0, 1, 0, 1 }),
+			"a late ACK rewound the outbound sequence");
+	}
+
 	for (int sub : { 0x02, 0x00 }) {
 		auto fakeQuality = std::make_unique<FakeV2Connector>();
 		auto* link = fakeQuality.get();
@@ -336,6 +362,13 @@ int main()
 			"a timeout on an open link must fail the quality write");
 		require(headset.getSoundQualityMode() == PRIOR_MODE::STABLE_CONNECTION, "timeout changed cached priority");
 
+		expectRecoverable([&] { headset.requestAmbientState(); }, "unanswered ambient poll must time out");
+		link->sendAck = true;
+		headset.setSoundQualityMode(PRIOR_MODE::SOUND_QUALITY);
+		headset.setSoundQualityMode(PRIOR_MODE::STABLE_CONNECTION);
+		require(link->sentPayloads.back() == bytes({ 0xe8, sub, 0x01 }) &&
+			headset.getSoundQualityMode() == PRIOR_MODE::STABLE_CONNECTION, "second switch failed after missing ACKs");
+
 		link->reply = [&](const Buffer&) -> Buffer { link->disconnect(); return {}; };
 		headset.setSoundQualityMode(PRIOR_MODE::SOUND_QUALITY);
 		require(link->sentPayloads.back() == bytes({ 0xe8, sub, 0x00 }), "SET used the wrong subtype or priority");
@@ -350,6 +383,33 @@ int main()
 		headset.setSoundQualityMode(PRIOR_MODE::STABLE_CONNECTION);
 		require(link->sentPayloads.back() == bytes({ 0xe8, sub, 0x01 }) &&
 			headset.getSoundQualityMode() == PRIOR_MODE::STABLE_CONNECTION, "acknowledged quality write failed");
+
+		link->reply = [](const Buffer&) -> Buffer { throw BluetoothDisconnected("closed during SET", true); };
+		expectRecoverable([&] { headset.setSoundQualityMode(PRIOR_MODE::SOUND_QUALITY); },
+			"a disconnect writing the SET itself was accepted");
+		require(headset.getSoundQualityMode() == PRIOR_MODE::STABLE_CONNECTION, "incomplete SET changed the mode");
+
+		link->sendAck = false;
+		link->reply = [sub](const Buffer&) { return bytes({ 0xe9, sub, 0x00 }); };
+		link->onHostAck = [] { throw RecoverableException("notification ACK write failed", true); };
+		expectRecoverable([&] { headset.setSoundQualityMode(PRIOR_MODE::SOUND_QUALITY); },
+			"a notification ACK error on an open link was accepted");
+		require(headset.getSoundQualityMode() == PRIOR_MODE::STABLE_CONNECTION, "ACK write error changed the mode");
+
+		link->onHostAck = [&] {
+			link->disconnect();
+			throw RecoverableException("notification ACK write failed", true);
+		};
+		headset.setSoundQualityMode(PRIOR_MODE::SOUND_QUALITY);
+		require(headset.getSoundQualityMode() == PRIOR_MODE::SOUND_QUALITY, "close during notification ACK rolled back the SET");
+		link->connect("");
+		link->onHostAck = [] { throw BluetoothDisconnected("closed during notification ACK", true); };
+		expectRecoverable([&] { transport.sendCommand(bytes({ 0xe8, 0x01, 0x00 })); },
+			"an unrelated SET accepted a disconnect during a notification ACK");
+
+		link->connect("");
+		link->onHostAck = {};
+		link->sendAck = true;
 		link->reply = [&](const Buffer&) -> Buffer { link->disconnect(); return {}; };
 		expectRecoverable([&] { transport.sendCommand(bytes({ 0xe8, 0x01, 0x00 })); },
 			"an unrelated command accepted a disconnect as an ACK");

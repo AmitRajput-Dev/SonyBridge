@@ -6,6 +6,7 @@ test_binary="${TMPDIR:-/tmp}/sonybridge-xm4-protocol-tests"
 conformance_binary="${TMPDIR:-/tmp}/sonybridge-protocol-conformance-tests"
 metamorphic_binary="${TMPDIR:-/tmp}/sonybridge-metamorphic-protocol-tests"
 mac_connector_binary="${TMPDIR:-/tmp}/sonybridge-mac-connector-buffer-tests"
+audio_mode_binary="${TMPDIR:-/tmp}/sonybridge-audio-mode-tests"
 
 clang++ -std=c++20 -pthread -I"$client_dir" \
     "$client_dir/tests/HeadphonesProtocolTests.cpp" \
@@ -42,3 +43,6 @@ clang++ -std=c++20 -fobjc-arc -pthread -I"$client_dir" -I"$client_dir/macos" \
     -o "$mac_connector_binary"
 
 "$mac_connector_binary"
+
+swiftc "$client_dir/macos/AudioModeSwitch.swift" "$client_dir/tests/AudioModeSwitchTests.swift" -o "$audio_mode_binary"
+"$audio_mode_binary"

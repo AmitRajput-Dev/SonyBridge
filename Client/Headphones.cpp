@@ -689,12 +689,9 @@ void Headphones::setSoundQualityMode(PRIOR_MODE mode)
 			throw std::logic_error("Sound quality mode has not been confirmed for this headset");
 		sub = this->_soundQualityModeSubType;
 	}
-	try {
-		this->_conn.sendCommand({ (char)V2Command::AUDIO_SET, (char)sub, (char)mode });
-	} catch (const BluetoothReadDisconnected&) {
-		// The full SET was written. Renegotiating A2DP can close RFCOMM before the headset sends its ACK.
-		this->_conn.disconnect();
-	}
+	// Renegotiating A2DP can close RFCOMM before the headset ACKs the completed SET.
+	this->_conn.sendCommand({ (char)V2Command::AUDIO_SET, (char)sub, (char)mode },
+		DATA_TYPE::DATA_MDR, BluetoothWrapper::AckPolicy::AllowDisconnectAfterWrite);
 	std::lock_guard guard(this->_propertyMtx);
 	this->_soundQualityMode = mode;
 }
