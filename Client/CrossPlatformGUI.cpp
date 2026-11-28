@@ -545,9 +545,6 @@ void CrossPlatformGUI::_drawSoundQualityMode()
 	if (!this->_beginCard("##sqmode")) { this->_endCard(); return; }
 	this->_cardTitle("Bluetooth Connection");
 
-	if (this->_headphones.hasCodec())
-		ImGui::TextDisabled("Current codec: %s", this->_headphones.getCodec().c_str());
-
 	int mode = static_cast<int>(this->_headphones.getSoundQualityMode());
 	ImGui::BeginDisabled(this->_featureCommandFuture.valid());
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
@@ -557,7 +554,9 @@ void CrossPlatformGUI::_drawSoundQualityMode()
 	}
 	ImGui::EndDisabled();
 
-	ImGui::TextDisabled("The headphones reconnect to apply this.");
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("Your computer and headphones renegotiate the audio stream to favor a higher bitrate or a steadier connection.");
+	ImGui::PopTextWrapPos();
 
 	this->_endCard();
 }

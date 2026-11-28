@@ -18,6 +18,11 @@
 
 #include "DBusHelper.h"
 
+static bool isDisconnectedSocketError(int error)
+{
+  return error == ECONNRESET || error == ECONNABORTED || error == ENOTCONN || error == EPIPE;
+}
+
 LinuxBluetoothConnector::LinuxBluetoothConnector()
 {
 }
@@ -35,8 +40,8 @@ int LinuxBluetoothConnector::recv(char *buf, size_t length)
   ssize_t bytesRead = ::read(this->_socket, buf, length);
   if (bytesRead < 0)
   {
-    if (errno == ECONNRESET || errno == ECONNABORTED)
-      throw BluetoothReadDisconnected("The headphones closed the connection.", true);
+    if (isDisconnectedSocketError(errno))
+      throw BluetoothDisconnected("The headphones closed the connection.", true);
     // A recv timeout (SO_RCVTIMEO) is expected while probing optional features: report it as recoverable
     // WITHOUT forcing a disconnect so an unanswered GET just hides that feature instead of dropping the link.
     if (errno == EAGAIN || errno == EWOULDBLOCK)
@@ -52,7 +57,11 @@ int LinuxBluetoothConnector::send(char *buf, size_t length)
 {
   ssize_t written = ::send(this->_socket, buf, length, MSG_NOSIGNAL);
   if (written < 0)
+  {
+    if (isDisconnectedSocketError(errno))
+      throw BluetoothDisconnected("The headphones closed the connection.", true);
     throw RecoverableException(std::string("Couldn't send: ") + strerror(errno), true);
+  }
   return static_cast<int>(written);
 }
 

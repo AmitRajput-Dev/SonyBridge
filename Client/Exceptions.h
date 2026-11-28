@@ -11,8 +11,8 @@ public:
 	bool shouldDisconnect = false;
 };
 
-// The peer closed RFCOMM while we were reading. A write failure or a timeout is a different outcome.
-class BluetoothReadDisconnected : public RecoverableException {
+// The RFCOMM link is closed. A timeout on an open link remains a regular RecoverableException.
+class BluetoothDisconnected : public RecoverableException {
 public:
 	using RecoverableException::RecoverableException;
 };
