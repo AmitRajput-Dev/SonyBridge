@@ -53,6 +53,10 @@ private:
 	// Connection lifecycle: read device state after connect, then poll button-changeable state.
 	void _pumpConnectionState();
 	void _syncUIFromHeadphones();
+	void _syncAsmUIFromHeadphones();
+	// Writes the ambient/NC mode chosen in the UI into the headphones' desired state. Only called on a
+	// user interaction, so connecting or polling can never produce a write on its own.
+	void _applyAsmModeFromUI();
 	void _sendPendingASMChanges();
 	// Fire an immediate-setter feature command (EQ/DSEE/auto-power-off/…) on the worker future if it's idle.
 	template <typename F> void _sendFeatureCommand(F&& fn);

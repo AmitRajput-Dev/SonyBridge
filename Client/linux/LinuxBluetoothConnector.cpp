@@ -67,8 +67,20 @@ void LinuxBluetoothConnector::connect(const std::string &addrStr)
   int status;
   const char *dest = addrStr.c_str();
 
+  // Never stack a second RFCOMM session on top of a live one: two sessions to the same headset fight over
+  // its state, and the old socket would leak.
+  if (this->_socket != -1)
+  {
+    this->disconnect();
+  }
+
   // allocate a socket
   this->_socket = ::socket(AF_BLUETOOTH, SOCK_STREAM, BTPROTO_RFCOMM);
+  if (this->_socket < 0)
+  {
+    this->_socket = -1;
+    throw RecoverableException(std::string("Couldn't create a bluetooth socket: ") + strerror(errno), true);
+  }
 
   uint32_t linkmode = RFCOMM_LM_AUTH | RFCOMM_LM_ENCRYPT;
   int sl = sizeof(linkmode);
@@ -81,15 +93,25 @@ void LinuxBluetoothConnector::connect(const std::string &addrStr)
   // set the connection parameters (who to connect to)
   addr.rc_family = AF_BLUETOOTH;
   // try the v1 service UUID first, then fall back to the v2 (newer-generation) UUID.
-  uint8_t channel = sdp_getServiceChannel(addrStr.c_str(), SERVICE_UUID_IN_BYTES);
-  this->_protocolVersion = SonyProtocolVersion::V1;
-  if (channel == 0)
+  uint8_t channel = 0;
+  try
   {
-    channel = sdp_getServiceChannel(addrStr.c_str(), SERVICE_UUID_V2_IN_BYTES);
-    this->_protocolVersion = SonyProtocolVersion::V2;
+    channel = sdp_getServiceChannel(addrStr.c_str(), SERVICE_UUID_IN_BYTES);
+    this->_protocolVersion = SonyProtocolVersion::V1;
+    if (channel == 0)
+    {
+      channel = sdp_getServiceChannel(addrStr.c_str(), SERVICE_UUID_V2_IN_BYTES);
+      this->_protocolVersion = SonyProtocolVersion::V2;
+    }
+  }
+  catch (...)
+  {
+    this->disconnect();
+    throw;
   }
   if (channel == 0)
   {
+    this->disconnect();
     throw RecoverableException("Couldn't find the Sony service record on this device (neither protocol version) - is this a supported headset?", true);
   }
   printf("channel: %d\n", channel);
@@ -101,6 +123,7 @@ void LinuxBluetoothConnector::connect(const std::string &addrStr)
 
   if (status < 0)
   {
+    this->disconnect();
     throw RecoverableException("Error: could not connect to bluetooth socket", true);
   }
   this->_connected = true;
@@ -135,6 +158,9 @@ void LinuxBluetoothConnector::disconnect() noexcept
   if (this->_socket != -1)
   {
     ::close(this->_socket);
+    // Reset so a later disconnect() (or the destructor) can't close an fd number the process has
+    // since handed to something else.
+    this->_socket = -1;
   }
   this->_connected = false;
   printf("closed\n");
