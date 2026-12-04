@@ -24,7 +24,7 @@
 
 <br/>
 
-**[Features](#-features)** · **[Download](#-download)** · **[How it works](#-how-it-works)** · **[Contributing](#-contributing)** · **[Credits](#-credits)**
+**[Features](#-features)** · **[Download](#-download)** · **[Troubleshooting](docs/TROUBLESHOOTING.md)** · **[How it works](#-how-it-works)** · **[Contributing](#-contributing)** · **[Credits](#-credits)**
 
 <br/>
 
