@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Headphones model and firmware
+      placeholder: e.g. WH-CH720N, firmware 1.1.11
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and SonyBridge version
+      placeholder: e.g. macOS 27.1, SonyBridge 0.4.0 (Homebrew / zip / built from source)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps to reproduce, and what you saw (screenshots help).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: Error text from the app, or protocol hex dumps from a build with the SHC_DEBUG_PROTOCOL flag (see CONTRIBUTING.md).
+      render: text

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Contributing guide
+    url: https://github.com/AmitRajput-Dev/SonyBridge/blob/main/CONTRIBUTING.md
+    about: How to build, test, and send a PR, plus the protocol safety rule.

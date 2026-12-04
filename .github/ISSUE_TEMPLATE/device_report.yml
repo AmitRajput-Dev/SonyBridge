@@ -1,0 +1,54 @@
+name: Device report
+description: Tell us how SonyBridge works with your Sony headphones.
+title: "[Device] <model>"
+labels: ["device report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Reports like this are how the supported-devices table gets filled in. Untested features are fine to leave unticked.
+  - type: input
+    id: model
+    attributes:
+      label: Headphones model
+      placeholder: e.g. WH-1000XM5, WF-1000XM5, ULT WEAR (WH-ULT900N)
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Shown in SonyBridge's ⋯ menu, or in Sony's app.
+  - type: input
+    id: platform
+    attributes:
+      label: OS and SonyBridge version
+      placeholder: e.g. macOS 27.1, SonyBridge 0.4.0 (Homebrew)
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      description: Tick everything you tried that worked.
+      options:
+        - label: Connects
+        - label: Battery level
+        - label: Noise Cancelling / Ambient / Off
+        - label: Ambient level slider and Focus on Voice
+        - label: Equalizer presets
+        - label: Manual / custom equalizer
+        - label: DSEE
+        - label: Speak-to-Chat, Adaptive Volume or Auto Power-Off
+        - label: Multipoint (device list, switching, Connect to 2 devices)
+  - type: textarea
+    id: problems
+    attributes:
+      label: What didn't work
+      description: Anything that failed, snapped back, or behaved oddly.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (optional)
+      description: For multipoint, paste "Copy diagnostics" from the Devices card. Device names in it can be redacted.
+      render: text
