@@ -111,6 +111,13 @@ public:
 	bool getAdaptiveVolume();
 	void setAdaptiveVolume(bool enabled);
 
+	// Sound quality mode: prioritise sound quality vs. a stable connection. Changing it makes the
+	// headphones re-negotiate the A2DP link, so the RFCOMM connection drops right after the write -
+	// callers should expect a disconnect rather than treat it as a failure.
+	bool hasSoundQualityMode();
+	PRIOR_MODE getSoundQualityMode();
+	void setSoundQualityMode(PRIOR_MODE mode);
+
 	// Multipoint (v2). requestMultipoint() sends only GETs, and the table 2 reads only when initDevice()'s reply
 	// says the device has command table 2. Each piece is exposed only if the device answered it.
 	void requestMultipoint();
@@ -180,6 +187,10 @@ private:
 	bool _hasCodec = false; std::string _codec;
 	bool _hasSpeakToChat = false; bool _speakToChat = false;
 	bool _hasAdaptiveVolume = false; bool _adaptiveVolume = false;
+	// Which AUDIO sub-type this device answered on: SET has to go back out on the same one.
+	bool _hasSoundQualityMode = false;
+	unsigned char _soundQualityModeSubType = V2Command::SUB_CONNECTION_MODE;
+	PRIOR_MODE _soundQualityMode = PRIOR_MODE::SOUND_QUALITY;
 
 	Buffer _initReply;
 	bool _table2Supported = false;

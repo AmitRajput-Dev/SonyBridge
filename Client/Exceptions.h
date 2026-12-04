@@ -10,3 +10,9 @@ public:
 	RecoverableException(const std::string& what, bool shouldDisconnect = false) : std::runtime_error(what), shouldDisconnect(shouldDisconnect) {}
 	bool shouldDisconnect = false;
 };
+
+// The RFCOMM link is closed. A timeout on an open link remains a regular RecoverableException.
+class BluetoothDisconnected : public RecoverableException {
+public:
+	using RecoverableException::RecoverableException;
+};

@@ -29,15 +29,42 @@ BluetoothWrapper& BluetoothWrapper::operator=(BluetoothWrapper&& other) noexcept
 	return *this;
 }
 
-int BluetoothWrapper::sendCommand(const std::vector<char>& bytes, DATA_TYPE dataType)
+int BluetoothWrapper::sendCommand(const std::vector<char>& bytes, DATA_TYPE dataType, AckPolicy ackPolicy)
 {
 	std::lock_guard guard(this->_connectorMtx);
-	auto data = CommandSerializer::packageDataForBt(bytes, dataType, this->_seqNumber++);
-	auto bytesSent = this->_connector->send(data.data(), data.size());
-
-	this->_waitForAck();
-
+	auto bytesSent = this->_sendCommandFrame(bytes, dataType);
+	try {
+		this->_waitForAck();
+	} catch (const BluetoothDisconnected&) {
+		if (ackPolicy == AckPolicy::Required) throw;
+		this->_connector->disconnect();
+		this->_resetFraming();
+	}
 	return bytesSent;
+}
+
+int BluetoothWrapper::_sendCommandFrame(const std::vector<char>& bytes, DATA_TYPE dataType)
+{
+	auto frame = CommandSerializer::packageDataForBt(bytes, dataType, this->_seqNumber);
+	auto bytesSent = this->_writeFrame(frame);
+	// Sony alternates one sequence bit. Keep the next frame valid even when the ACK is lost.
+	this->_seqNumber ^= 1;
+	return bytesSent;
+}
+
+int BluetoothWrapper::_writeFrame(Buffer& frame)
+{
+	try {
+		int sent = this->_connector->send(frame.data(), frame.size());
+		if (sent != static_cast<int>(frame.size()))
+			throw RecoverableException("Could not write the complete Bluetooth frame", true);
+		return sent;
+	} catch (const RecoverableException& error) {
+		// A connector may report a generic write error just after the link has closed.
+		if (!this->_connector->isConnected())
+			throw BluetoothDisconnected(error.what(), error.shouldDisconnect);
+		throw;
+	}
 }
 
 bool BluetoothWrapper::isConnected() noexcept
@@ -60,16 +87,18 @@ void BluetoothWrapper::disconnect() noexcept
 	// disconnect() is safe to call concurrently with an in-flight recv().
 	this->_connector->disconnect();
 	std::lock_guard guard(this->_connectorMtx);
-	this->_seqNumber = 0;
-	this->_leftoverBytes.clear();
 #else
 	std::lock_guard guard(this->_connectorMtx);
-	this->_seqNumber = 0;
-	this->_leftoverBytes.clear();
 	this->_connector->disconnect();
 #endif
+	this->_resetFraming();
 }
 
+void BluetoothWrapper::_resetFraming() noexcept
+{
+	this->_seqNumber = 0;
+	this->_leftoverBytes.clear();
+}
 
 std::vector<BluetoothDevice> BluetoothWrapper::getConnectedDevices()
 {
@@ -85,18 +114,12 @@ Buffer BluetoothWrapper::sendCommandAndReadResponse(const std::vector<char>& byt
 	DATA_TYPE dataType)
 {
 	std::lock_guard guard(this->_connectorMtx);
-	auto data = CommandSerializer::packageDataForBt(bytes, dataType, this->_seqNumber++);
-	this->_connector->send(data.data(), data.size());
+	this->_sendCommandFrame(bytes, dataType);
 
 	// The device replies with an ACK and then the RET frame; unrelated notifications may interleave.
 	for (int i = 0; i < MAX_FRAMES_PER_TRANSACTION; i++)
 	{
 		auto msg = this->_readMessage();
-		if (msg.dataType == DATA_TYPE::ACK)
-		{
-			this->_seqNumber = msg.seqNumber;
-			continue;
-		}
 		if (msg.dataType == dataType && !msg.payload.empty()
 			&& (unsigned char)msg.payload[0] == retCommandId
 			&& (retSubType < 0 || (msg.payload.size() >= 2 && (unsigned char)msg.payload[1] == retSubType)))
@@ -114,11 +137,8 @@ void BluetoothWrapper::_waitForAck()
 	for (int i = 0; i < MAX_FRAMES_PER_TRANSACTION; i++)
 	{
 		auto msg = this->_readMessage();
-		if (msg.dataType == DATA_TYPE::ACK)
-		{
-			this->_seqNumber = msg.seqNumber;
-			return;
-		}
+		// The peer ACKs with the next sequence bit. An ACK for the previous, timed-out frame can arrive late.
+		if (msg.dataType == DATA_TYPE::ACK && msg.seqNumber == this->_seqNumber) return;
 	}
 	throw RecoverableException("No acknowledgment received from device", true);
 }
@@ -145,10 +165,11 @@ CommandSerializer::Message BluetoothWrapper::_readMessage()
 		{
 			numRecvd = this->_connector->recv(buf, sizeof(buf));
 		}
-		if (numRecvd <= 0)
+		if (numRecvd == 0)
 		{
-			throw RecoverableException("Bluetooth connection closed while reading a frame", true);
+			throw BluetoothDisconnected("Bluetooth connection closed while reading a frame", true);
 		}
+		if (numRecvd < 0) throw RecoverableException("Failed to read a Bluetooth frame", true);
 
 		// Every 60/61/62 inside a frame is escaped, so a START_MARKER can only ever begin one. That makes
 		// resyncing unambiguous, which is what matters after a brief link glitch garbles or truncates a
@@ -203,7 +224,7 @@ CommandSerializer::Message BluetoothWrapper::_readMessage()
 	if (msg.dataType == DATA_TYPE::DATA_MDR || msg.dataType == DATA_TYPE::DATA_MDR_NO2)
 	{
 		auto ack = CommandSerializer::packageDataForBt({}, DATA_TYPE::ACK, (unsigned char)(1 - msg.seqNumber));
-		this->_connector->send(ack.data(), ack.size());
+		this->_writeFrame(ack);
 	}
 
 	return msg;

@@ -52,6 +52,8 @@ bool CrossPlatformGUI::performGUIPass()
 			{
 				this->_drawEqualizer();
 				this->_drawDsee();
+				if (this->_probed)
+					this->_drawSoundQualityMode();
 			}
 			this->_drawOptionalFeatures();
 			if (!this->_isV2())
@@ -531,6 +533,30 @@ void CrossPlatformGUI::_drawDsee()
 		bool v = this->_uiDsee;
 		this->_sendFeatureCommand([this, v]() { this->_headphones.setDsee(v); });
 	}
+
+	this->_endCard();
+}
+
+void CrossPlatformGUI::_drawSoundQualityMode()
+{
+	if (!this->_headphones.hasSoundQualityMode())
+		return;
+
+	if (!this->_beginCard("##sqmode")) { this->_endCard(); return; }
+	this->_cardTitle("Bluetooth Connection");
+
+	int mode = static_cast<int>(this->_headphones.getSoundQualityMode());
+	ImGui::BeginDisabled(this->_featureCommandFuture.valid());
+	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+	if (ImGui::Combo("##sqprio", &mode, "Prioritize Sound Quality\0Prioritize Stable Connection\0\0"))
+	{
+		this->_sendFeatureCommand([this, mode]() { this->_headphones.setSoundQualityMode(static_cast<PRIOR_MODE>(mode)); });
+	}
+	ImGui::EndDisabled();
+
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("Your computer and headphones renegotiate the audio stream to favor a higher bitrate or a steadier connection.");
+	ImGui::PopTextWrapPos();
 
 	this->_endCard();
 }

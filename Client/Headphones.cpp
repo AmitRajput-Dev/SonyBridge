@@ -552,6 +552,10 @@ namespace
 
 void Headphones::probeCapabilities()
 {
+	{
+		std::lock_guard guard(this->_propertyMtx);
+		this->_hasSoundQualityMode = false;
+	}
 	// Each GET is best-effort: an unsupported feature times out (recv timeout -> throw) and stays unsupported,
 	// so we never expose or send a command the device can't handle.
 	if (this->_conn.getProtocolVersion() == SonyProtocolVersion::V1)
@@ -602,6 +606,23 @@ void Headphones::probeCapabilities()
 		auto r = this->_conn.sendCommandAndReadResponse({ (char)V2Command::BTNMODE_GET, (char)V2Command::SUB_SPEAK_TO_CHAT }, V2Command::BTNMODE_RET, V2Command::SUB_SPEAK_TO_CHAT);
 		if (r.size() >= 3) { std::lock_guard g(this->_propertyMtx); this->_speakToChat = (r[2] == 0); this->_hasSpeakToChat = true; }
 	} catch (...) {}
+
+	// Remember which connection-mode subtype answered so SET uses the same one.
+	for (unsigned char sub : { V2Command::SUB_CONNECTION_MODE_LDAC, V2Command::SUB_CONNECTION_MODE })
+	{
+		try {
+			auto r = this->_conn.sendCommandAndReadResponse({ (char)V2Command::AUDIO_GET, (char)sub }, V2Command::AUDIO_RET, sub);
+			// Only 0x00/0x01 are modes we can round-trip; anything else means we've misread the layout.
+			if (r.size() >= 3 && (r[2] == 0x00 || r[2] == 0x01))
+			{
+				std::lock_guard g(this->_propertyMtx);
+				this->_soundQualityModeSubType = sub;
+				this->_soundQualityMode = (PRIOR_MODE)(unsigned char)r[2];
+				this->_hasSoundQualityMode = true;
+				break;
+			}
+		} catch (...) {}
+	}
 }
 
 bool Headphones::hasAutoPowerOff() { std::lock_guard guard(this->_propertyMtx); return this->_hasAutoPowerOff; }
@@ -655,6 +676,24 @@ void Headphones::setAdaptiveVolume(bool enabled)
 	this->_conn.sendCommand({ (char)V2Command::BTNMODE_SET, (char)V2Command::SUB_ADAPTIVE_VOLUME, (char)(enabled ? 0x00 : 0x01) });
 	std::lock_guard guard(this->_propertyMtx);
 	this->_adaptiveVolume = enabled;
+}
+
+bool Headphones::hasSoundQualityMode() { std::lock_guard guard(this->_propertyMtx); return this->_hasSoundQualityMode; }
+PRIOR_MODE Headphones::getSoundQualityMode() { std::lock_guard guard(this->_propertyMtx); return this->_soundQualityMode; }
+void Headphones::setSoundQualityMode(PRIOR_MODE mode)
+{
+	unsigned char sub;
+	{
+		std::lock_guard guard(this->_propertyMtx);
+		if (!this->_hasSoundQualityMode || this->_conn.getProtocolVersion() != SonyProtocolVersion::V2)
+			throw std::logic_error("Sound quality mode has not been confirmed for this headset");
+		sub = this->_soundQualityModeSubType;
+	}
+	// Renegotiating A2DP can close RFCOMM before the headset ACKs the completed SET.
+	this->_conn.sendCommand({ (char)V2Command::AUDIO_SET, (char)sub, (char)mode },
+		DATA_TYPE::DATA_MDR, BluetoothWrapper::AckPolicy::AllowDisconnectAfterWrite);
+	std::lock_guard guard(this->_propertyMtx);
+	this->_soundQualityMode = mode;
 }
 
 // --- Multipoint ---

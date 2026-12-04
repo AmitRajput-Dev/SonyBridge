@@ -36,7 +36,8 @@ public:
 	IBluetoothConnector(const IBluetoothConnector&) = delete;
 	IBluetoothConnector& operator=(const IBluetoothConnector&) = delete;
 
-	//send, recv and connect can block.
+	// send and recv throw BluetoothDisconnected when the link is known to be closed (recv can also return EOF).
+	// send, recv and connect can block.
 	//O: The number of bytes sent.
 	virtual int send(char* buf, size_t length) noexcept(false) = 0;
 	virtual int recv(char* buf, size_t length) noexcept(false) = 0;

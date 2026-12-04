@@ -47,6 +47,7 @@ private:
 	void _drawASMControls();
 	void _drawEqualizer();
 	void _drawDsee();
+	void _drawSoundQualityMode();
 	void _drawOptionalFeatures();
 	void _drawSurroundControls();
 

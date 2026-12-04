@@ -16,8 +16,9 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            if model.connected {
+            if model.connected || model.changingSoundQualityMode {
                 connectedView
+                    .disabled(!model.connected)
             } else {
                 disconnectedView
             }
@@ -103,6 +104,9 @@ struct ContentView: View {
         }
         if model.supportsDsee {
             dseeCard
+        }
+        if model.hasSoundQualityMode || model.changingSoundQualityMode {
+            soundQualityCard
         }
         if model.hasAdaptiveVolume || model.hasSpeakToChat || model.hasAutoPowerOff || model.hasMultipointSetting {
             settingsCard
@@ -198,7 +202,9 @@ struct ContentView: View {
             EQPreview(bands: model.eqBands, range: model.tenBandEqualizer ? 0...12 : -10...10)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(EQPresets.list(tenBand: model.tenBandEqualizer), id: \.1) { preset in
-                    eqChip(preset.0, preset.1)
+                    choiceButton(preset.0, selected: model.eqPreset == preset.1) {
+                        model.setEqualizer(preset.1)
+                    }
                 }
             }
             if model.eqPreset == 0xA0 {
@@ -246,9 +252,27 @@ struct ContentView: View {
         .themedCard()
     }
 
-    private func eqChip(_ name: String, _ code: Int) -> some View {
-        let selected = model.eqPreset == code
-        return Button(action: { model.setEqualizer(code) }) {
+    private var soundQualityCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            cardTitle("Bluetooth Connection")
+            HStack(spacing: 10) {
+                choiceButton("Sound Quality", selected: model.prioritizeSoundQuality) {
+                    model.setPrioritizeSoundQuality(true)
+                }
+                choiceButton("Stable Connection", selected: !model.prioritizeSoundQuality) {
+                    model.setPrioritizeSoundQuality(false)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Connection priority")
+            .disabled(model.changingSoundQualityMode)
+            AudioModeSwitchStatus(isSwitching: model.changingSoundQualityMode)
+        }
+        .themedCard()
+    }
+
+    private func choiceButton(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             Text(name)
                 .font(.system(size: 12, weight: .medium))
                 .frame(maxWidth: .infinity)
@@ -256,6 +280,7 @@ struct ContentView: View {
                 .selectable(selected, filledWhenIdle: true)
         }
         .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private let apoOptions = ["Off", "5 min", "30 min", "1 hour", "3 hours", "When taken off"]
@@ -535,6 +560,40 @@ struct ContentView: View {
             Text(value).font(.system(size: 12, weight: .medium)).foregroundColor(palette.primary)
         }
         .padding(.vertical, 3)
+    }
+}
+
+private struct AudioModeSwitchStatus: View {
+    let isSwitching: Bool
+    @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = theme.palette(colorScheme)
+        // Both footers participate in layout so a wrapped hint or an animated bar never moves the next card.
+        ZStack(alignment: .leading) {
+            Text("Your computer and headphones renegotiate the audio stream to favor a higher bitrate or a steadier connection.")
+                .opacity(isSwitching ? 0 : 1)
+                .accessibilityHidden(isSwitching)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Text("Switching audio mode…")
+                        .fontWeight(.semibold)
+                        .foregroundColor(palette.primary)
+                    Color.clear.frame(height: 6).overlay {
+                        if isSwitching {
+                            ProgressView().progressViewStyle(.linear).tint(palette.accent)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                }
+                Text("Audio may sound muffled for a few seconds.")
+            }
+            .opacity(isSwitching ? 1 : 0)
+            .accessibilityHidden(!isSwitching)
+        }
+        .font(.system(size: 11))
+        .foregroundColor(palette.secondary)
     }
 }
 
