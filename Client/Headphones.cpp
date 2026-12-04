@@ -965,6 +965,14 @@ void Headphones::discardAmbientChanges()
 	this->_focusOnVoice.desired = this->_focusOnVoice.current;
 }
 
+void Headphones::discardPendingChanges()
+{
+	this->discardAmbientChanges();
+	std::lock_guard guard(this->_propertyMtx);
+	this->_surroundPosition.desired = this->_surroundPosition.current;
+	this->_vptType.desired = this->_vptType.current;
+}
+
 bool Headphones::isChanged()
 {
 	std::lock_guard guard(this->_propertyMtx);

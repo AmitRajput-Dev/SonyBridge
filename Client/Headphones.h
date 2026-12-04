@@ -140,13 +140,18 @@ public:
 	// Rolls a failed ambient/NC write back to the last known device state. Must be called when
 	// setChanges() throws - see the comment on the definition.
 	void discardAmbientChanges();
+	// Drops every pending write (ambient/NC and v1 surround/VPT). Used when a write fails or the link
+	// drops, so a stale change is never retried in a loop or replayed onto the next connection.
+	void discardPendingChanges();
 private:
 	Property<bool> _ambientSoundControl = { false, false };
 	Property<bool> _focusOnVoice = { false, false };
 	Property<int> _asmLevel = { 0, 0 };
 	NC_ASM_SETTING_TYPE _ncAsmSettingType = NC_ASM_SETTING_TYPE::DUAL_SINGLE_OFF;
 	ASM_SETTING_TYPE _asmSettingType = ASM_SETTING_TYPE::LEVEL_ADJUSTMENT;
-	Property<SOUND_POSITION_PRESET> _surroundPosition = { SOUND_POSITION_PRESET::OUT_OF_RANGE, SOUND_POSITION_PRESET::OFF };
+	// The surround state is never read from the device, so it starts as "unknown" with nothing pending.
+	// Starting desired at OFF made isChanged() true on every v1 connect and sent an unsolicited VPT write.
+	Property<SOUND_POSITION_PRESET> _surroundPosition = { SOUND_POSITION_PRESET::OUT_OF_RANGE, SOUND_POSITION_PRESET::OUT_OF_RANGE };
 	Property<int> _vptType = { 0, 0 };
 
 	int _batteryLevel = -1;
