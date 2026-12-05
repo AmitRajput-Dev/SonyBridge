@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="refined-dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SonyBridge</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="assets/icons/icon_32.png" alt="SonyBridge" class="brand-icon" />
+        <div class="brand-text">
+          <span class="brand-name">SonyBridge</span>
+          <span id="conn-badge" class="badge badge-muted">Disconnected</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <select id="theme-select" class="select-compact" aria-label="Theme">
+          <option value="refined-dark">Refined Dark</option>
+          <option value="native-glass">Native Glass</option>
+          <option value="sony-signature">Sony Signature</option>
+        </select>
+        <button id="popout-btn" class="icon-btn" title="Open in full tab" aria-label="Open in full tab">
+          ↗
+        </button>
+      </div>
+    </header>
+
+    <div id="toast-bar" class="toast hidden" role="status" aria-live="polite">
+      <span id="toast-message"></span>
+      <button id="toast-dismiss" class="toast-close" aria-label="Dismiss">×</button>
+    </div>
+
+    <!-- Disconnected / Pairing View -->
+    <main id="connect-view" class="connect-view">
+      <section class="card hero-connect-card">
+        <div class="connect-eyebrow">Direct Bluetooth RFCOMM · No Admin Needed</div>
+        <h1 class="connect-title">Connect your Sony headphones</h1>
+        <p class="connect-subtitle">
+          Pair your headset in your OS Bluetooth settings first, keep audio active so the control link stays awake, then select it in Chrome's Bluetooth picker.
+        </p>
+
+        <div class="field-group">
+          <label for="connect-model-select" class="field-label">Headphone Model (optional)</label>
+          <select id="connect-model-select" class="select-full"></select>
+        </div>
+
+        <div class="connect-actions">
+          <button id="connect-btn" class="btn btn-primary btn-lg">
+            Connect Headphones
+          </button>
+          <button id="reconnect-btn" class="btn btn-secondary btn-lg hidden">
+            Reconnect Previous Device
+          </button>
+        </div>
+
+        <p id="serial-unsupported" class="warning-box hidden">
+          Web Serial API is unavailable in this browser. Use Google Chrome or Microsoft Edge on desktop.
+        </p>
+
+        <details class="tips-details">
+          <summary>Troubleshooting &amp; supported models</summary>
+          <ul>
+            <li>Verified / v2: WH-CH720N, ULT WEAR, WH-1000XM5, WH-1000XM6, WF-1000XM4/XM5, LinkBuds S, WH-CH520, WH-XB910N.</li>
+            <li>Legacy / v1: WH-1000XM4, WH-1000XM3, WH-1000XM2, WH-XB900N, MDR-XB950BT.</li>
+            <li>If the headset doesn't respond, make sure it's connected for audio (not just paired) in Windows/macOS Bluetooth settings.</li>
+            <li>Only one app can hold the Sony control RFCOMM link at a time — close Sony Sound Connect / native SonyBridge first.</li>
+          </ul>
+        </details>
+      </section>
+    </main>
+
+    <!-- Connected Dashboard -->
+    <main id="dashboard-view" class="dashboard-grid hidden">
+      <div class="column-left">
+        <!-- Status Card -->
+        <section class="card status-card">
+          <div id="hero-wrap" class="hero-wrap hidden">
+            <img id="hero-img" src="" alt="Sony Headphones" class="hero-img" />
+          </div>
+
+          <div class="status-header-row">
+            <div>
+              <div class="status-title-row">
+                <h2 id="device-title" class="device-title">Sony Headphones</h2>
+                <span id="protocol-pill" class="pill">v2</span>
+              </div>
+              <div class="model-switcher-row">
+                <label for="active-model-select" class="sr-only">Model</label>
+                <select id="active-model-select" class="select-subtle"></select>
+              </div>
+            </div>
+            <button id="disconnect-btn" class="btn btn-danger-ghost">Disconnect</button>
+          </div>
+
+          <div id="battery-section" class="meta-grid hidden">
+            <div id="single-battery-box" class="meta-chip hidden">
+              <span class="meta-label">Battery</span>
+              <span id="single-battery-value" class="meta-value">--%</span>
+            </div>
+            <div id="dual-battery-box" class="meta-chip-group hidden">
+              <div class="meta-chip">
+                <span class="meta-label">Left</span>
+                <span id="left-battery-value" class="meta-value">--</span>
+              </div>
+              <div class="meta-chip">
+                <span class="meta-label">Right</span>
+                <span id="right-battery-value" class="meta-value">--</span>
+              </div>
+              <div id="case-battery-chip" class="meta-chip hidden">
+                <span class="meta-label">Case</span>
+                <span id="case-battery-value" class="meta-value">--</span>
+              </div>
+            </div>
+            <div id="codec-box" class="meta-chip hidden">
+              <span class="meta-label">Codec</span>
+              <span id="codec-value" class="meta-value">--</span>
+            </div>
+            <div id="firmware-box" class="meta-chip hidden">
+              <span class="meta-label">Firmware</span>
+              <span id="firmware-value" class="meta-value">--</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Ambient Sound Control Card -->
+        <section class="card">
+          <div class="card-header">
+            <h3 class="card-title">Ambient Sound Control</h3>
+            <span id="asm-sync-indicator" class="card-meta">Live</span>
+          </div>
+
+          <div class="segmented" role="group" aria-label="Ambient Sound Mode">
+            <button class="seg-btn" data-asm-mode="off">Off</button>
+            <button class="seg-btn" data-asm-mode="nc">Noise Cancelling</button>
+            <button class="seg-btn" data-asm-mode="ambient">Ambient</button>
+          </div>
+
+          <div id="asm-level-wrap" class="slider-block hidden">
+            <div class="slider-label-row">
+              <span>Ambient Level</span>
+              <span id="asm-level-val" class="mono-val">10</span>
+            </div>
+            <input id="asm-level-slider" type="range" min="1" max="20" value="10" class="slider" />
+            <label id="focus-voice-row" class="toggle-row hidden">
+              <span>Focus on Voice</span>
+              <input id="focus-voice-toggle" type="checkbox" class="switch" />
+            </label>
+          </div>
+        </section>
+
+        <!-- DSEE & Optional Features -->
+        <section id="dsee-card" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">DSEE Upscaling</h3>
+          </div>
+          <label class="toggle-row">
+            <span>Restore high-frequency audio detail</span>
+            <input id="dsee-toggle" type="checkbox" class="switch" />
+          </label>
+        </section>
+
+        <section id="features-card" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">Device Features</h3>
+          </div>
+          <div id="apo-row" class="field-group hidden">
+            <label for="apo-select" class="field-label">Auto Power-Off</label>
+            <select id="apo-select" class="select-full"></select>
+          </div>
+          <label id="speak-to-chat-row" class="toggle-row hidden">
+            <span>Speak-to-Chat</span>
+            <input id="speak-to-chat-toggle" type="checkbox" class="switch" />
+          </label>
+          <label id="adaptive-vol-row" class="toggle-row hidden">
+            <span>Adaptive Volume Control</span>
+            <input id="adaptive-vol-toggle" type="checkbox" class="switch" />
+          </label>
+        </section>
+
+        <!-- V1 Virtual Sound -->
+        <section id="vpt-card" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">Virtual Sound (v1)</h3>
+            <span class="card-meta">One at a time</span>
+          </div>
+          <div class="field-group">
+            <label for="sound-pos-select" class="field-label">Sound Position</label>
+            <select id="sound-pos-select" class="select-full">
+              <option value="0">Off</option>
+              <option value="1">Front Left</option>
+              <option value="2">Front Right</option>
+              <option value="3">Front</option>
+              <option value="17">Rear Left</option>
+              <option value="18">Rear Right</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="vpt-select" class="field-label">Surround (VPT)</label>
+            <select id="vpt-select" class="select-full">
+              <option value="0">Off</option>
+              <option value="1">Outdoor Festival</option>
+              <option value="2">Arena</option>
+              <option value="3">Concert Hall</option>
+              <option value="4">Club</option>
+            </select>
+          </div>
+        </section>
+      </div>
+
+      <div class="column-right">
+        <!-- Equalizer Card -->
+        <section id="eq-card" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">Equalizer</h3>
+            <span id="eq-mode-badge" class="card-meta">5-band + Clear Bass</span>
+          </div>
+
+          <div id="eq-presets-grid" class="preset-grid"></div>
+
+          <div id="eq-manual-wrap" class="eq-manual hidden">
+            <svg id="eq-curve-svg" class="eq-curve" viewBox="0 0 320 76" preserveAspectRatio="none" aria-hidden="true">
+              <line x1="0" y1="38" x2="320" y2="38" class="eq-zero-line" />
+              <path id="eq-curve-fill" class="eq-curve-fill" d="" />
+              <path id="eq-curve-line" class="eq-curve-line" d="" />
+            </svg>
+            <div id="eq-sliders-list" class="eq-sliders"></div>
+          </div>
+        </section>
+
+        <!-- Multipoint Card (v2) -->
+        <section id="multipoint-card" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">Multipoint</h3>
+            <button id="mp-refresh-btn" class="btn btn-xs">Refresh</button>
+          </div>
+
+          <label id="mp-enable-row" class="toggle-row hidden">
+            <span>Connect to 2 devices simultaneously</span>
+            <input id="mp-enable-toggle" type="checkbox" class="switch" />
+          </label>
+
+          <label id="mp-pin-row" class="toggle-row hidden">
+            <span>Lock playback to current device</span>
+            <input id="mp-pin-toggle" type="checkbox" class="switch" />
+          </label>
+
+          <div id="mp-devices-list" class="mp-devices"></div>
+
+          <details id="mp-diag-details" class="tips-details hidden">
+            <summary>Multipoint diagnostics</summary>
+            <pre id="mp-diag-pre" class="diag-pre"></pre>
+          </details>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

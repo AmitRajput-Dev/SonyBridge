@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "SonyBridge",
+  "version": "0.1.0",
+  "description": "Control Sony headphones (Noise Cancelling, Ambient Sound, EQ, DSEE, Battery & Multipoint) directly in Chrome with no admin permissions or native app.",
+  "icons": {
+    "16": "assets/icons/icon_16.png",
+    "32": "assets/icons/icon_32.png",
+    "64": "assets/icons/icon_64.png",
+    "128": "assets/icons/icon_128.png"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open SonyBridge",
+    "default_icon": {
+      "16": "assets/icons/icon_16.png",
+      "32": "assets/icons/icon_32.png",
+      "64": "assets/icons/icon_64.png",
+      "128": "assets/icons/icon_128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}
