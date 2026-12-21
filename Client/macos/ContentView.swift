@@ -547,9 +547,11 @@ enum EQPresets {
         ("Treble", 0x15), ("Bass", 0x16), ("Speech", 0x17),
         ("Manual", 0xA0)
     ]
-    // WH-1000XM6: only Off and Custom have confirmed preset codes on the ten-band layout; its other preset
-    // bytes (0x20, 0x30-0x33, 0xa1-0xa2) are unnamed, and the 5-band codes above don't apply to it.
-    static let tenBand: [(String, Int)] = [("Off", 0x00), ("Custom", 0xA0)]
+    // Ten-band models (WH-1000XM6, WH-1000XM4C) advertise these codes; the 5-band ones above don't apply.
+    static let tenBand: [(String, Int)] = [
+        ("Off", 0x00), ("Heavy", 0x30), ("Clear", 0x31), ("Hard", 0x32),
+        ("Soft", 0x33), ("Game", 0x20), ("Custom", 0xA0)
+    ]
 
     static func list(tenBand: Bool) -> [(String, Int)] { tenBand ? Self.tenBand : fiveBand }
 }

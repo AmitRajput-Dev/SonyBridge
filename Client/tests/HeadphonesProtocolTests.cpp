@@ -345,6 +345,32 @@ int main()
 	xm6.setEqualizerPreset(EQ_PRESET::OFF);
 	require(observedXm6->sent(bytes({ 0x58, 0x04, 0x00, 0x00 })), "XM6 preset must use inquired type 04");
 
+	// --- WH-1000XM4C (fw 1.1.2, captured): v2, noise control only via 0x16, ten-band equalizer. ---
+	auto fakeXm4c = std::make_unique<FakeV2Connector>();
+	auto* observedXm4c = fakeXm4c.get();
+	observedXm4c->reply = [](const Buffer& request) -> Buffer {
+		if (request == bytes({ 0x66, 0x16 })) return bytes({ 0x67, 0x16, 0x01, 0x01, 0x00, 0x02, 0x00, 0x14 });
+		if (request == bytes({ 0x56, 0x04 })) return bytes({ 0x57, 0x04, 0x00, 0x0a, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6 });
+		return {};
+	};
+	BluetoothWrapper bluetoothXm4c(std::move(fakeXm4c));
+	Headphones xm4c(bluetoothXm4c);
+	xm4c.setDeviceName("WH-1000XM4C");
+	xm4c.requestAmbientState();
+	require(xm4c.getAmbientSoundControl() && xm4c.getAsmLevel() == 0, "XM4C 67 16 reply (NC on) was not parsed");
+	xm4c.setAmbientSoundControl(false);
+	xm4c.setChanges();
+	require(observedXm4c->sentPayloads.back() == bytes({ 0x68, 0x16, 0x01, 0x00, 0x00, 0x02, 0x00, 0x14 }),
+		"XM4C Off must use 68 16 and keep the stored ambient level");
+	xm4c.setAmbientSoundControl(true);
+	xm4c.setAsmLevel(7);
+	xm4c.setFocusOnVoice(true);
+	xm4c.setChanges();
+	require(observedXm4c->sentPayloads.back() == bytes({ 0x68, 0x16, 0x01, 0x01, 0x01, 0x02, 0x01, 0x07 }),
+		"XM4C Ambient frame is wrong");
+	xm4c.requestEqualizer();
+	require(xm4c.isTenBandEqualizer() && xm4c.getEqualizerBandCount() == 10, "XM4C ten-band equalizer was not recognised");
+
 	// Any other v2 headset that answered 66 17 with zeros must not be read as "Off" either.
 	auto fakeZeros = std::make_unique<FakeV2Connector>();
 	fakeZeros->reply = [](const Buffer& request) -> Buffer {
