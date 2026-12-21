@@ -165,6 +165,11 @@ private:
 	// The WH-1000XM6 speaks a different layout for two v2 commands: noise-control state is read via inquired
 	// type 0x19 (0x17 answers all zeros), and the equalizer uses inquired type 0x04 with 10 raw bands.
 	bool _isWh1000Xm6() const;
+	// The WH-1000XM4C is a v2 device (unlike the XM4): noise control via 0x16, same ten-band equalizer as the XM6.
+	bool _isWh1000Xm4c() const;
+	bool _usesTenBandEq() const { return _isWh1000Xm6() || _isWh1000Xm4c(); }
+	// Ambient level stored on the headset, kept so switching to NC/Off doesn't overwrite it (0x16 only).
+	int _storedAmbientLevel = 20;
 	// Both return false if the device didn't answer that battery sub-type.
 	bool _requestDualBattery(unsigned char subType);
 	bool _requestSingleBattery(unsigned char subType, int& levelOut, bool& chargingOut);

@@ -111,7 +111,10 @@ namespace V2Command
 	// Noise-control inquired types: 66/67/68 <type>. The WH-1000XM6 reads back via 0x19 (0x17 returns zeros).
 	inline constexpr unsigned char NCASM_TYPE     = 0x17;
 	inline constexpr unsigned char NCASM_TYPE_XM6 = 0x19;
-	// Ten-band equalizer inquired type (WH-1000XM6): 56/57/58 04, 10 raw bands 0..12, no clear bass.
+	// WH-1000XM4C (fw 1.1.2) answers only 0x16, which has an extra NC byte: 67/68 16 01 <on> <mode> <nc> <voice> <level>.
+	inline constexpr unsigned char NCASM_TYPE_DUAL_SINGLE = 0x16;
+	inline constexpr unsigned char NC_VALUE_DUAL          = 0x02;
+	// Ten-band equalizer inquired type (WH-1000XM6, WH-1000XM4C): 56/57/58 04, 10 raw bands 0..12, no clear bass.
 	inline constexpr unsigned char EQ_TEN_BAND    = 0x04;
 	// INIT_REPLY layout: 01 <type> <protocol version, 4 bytes BE> <table1: 00=yes> <table2: 00=yes>
 	inline constexpr size_t INIT_REPLY_TABLE2_INDEX = 7;

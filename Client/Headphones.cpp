@@ -121,6 +121,13 @@ bool Headphones::_isWh1000Xm6() const
 	return name.find("wh-1000xm6") != std::string::npos || name.find("wh1000xm6") != std::string::npos;
 }
 
+bool Headphones::_isWh1000Xm4c() const
+{
+	std::string name;
+	for (char c : this->_deviceName) name.push_back((char)std::tolower((unsigned char)c));
+	return name.find("wh-1000xm4c") != std::string::npos || name.find("wh1000xm4c") != std::string::npos;
+}
+
 // Reads the per-earbud (and case) levels. Returns false if the device didn't answer this sub-type or
 // answered with nothing usable, so the caller can fall back to the other layout.
 bool Headphones::_requestDualBattery(unsigned char subType)
@@ -265,7 +272,7 @@ bool Headphones::isBatteryCaseCharging() { std::lock_guard guard(this->_property
 void Headphones::requestEqualizer()
 {
 	auto isV1 = this->_conn.getProtocolVersion() == SonyProtocolVersion::V1;
-	if (!isV1 && this->_isWh1000Xm6())
+	if (!isV1 && this->_usesTenBandEq())
 	{
 		// GET 56 04 -> RET 57 04 <preset> <count=0a> <b1..b10>, raw device steps 0..12 with no bias and no
 		// clear-bass slot. Layout from a Sound Connect btsnoop capture, verified on a WH-1000XM6 (fw 3.1.5)
@@ -326,7 +333,7 @@ void Headphones::setEqualizerPreset(EQ_PRESET preset)
 	// SET preset: v1 58 01 <preset> 00; v2 58 00 <preset> 00; ten-band v2 58 04 <preset> 00.
 	this->_conn.sendCommand({
 		(char)(isV1 ? V1Command::EQ_SET : V2Command::EQ_SET),
-		(char)(isV1 ? 0x01 : this->_isWh1000Xm6() ? V2Command::EQ_TEN_BAND : 0x00),
+		(char)(isV1 ? 0x01 : this->_usesTenBandEq() ? V2Command::EQ_TEN_BAND : 0x00),
 		(char)rawPreset,
 		0x00
 	});
@@ -352,7 +359,7 @@ void Headphones::setEqualizerCustom(int clearBass, const std::vector<int>& bands
 {
 	if (!this->hasEqualizer()) throw std::logic_error("Equalizer capability has not been confirmed");
 	auto isV1 = this->_conn.getProtocolVersion() == SonyProtocolVersion::V1;
-	if (!isV1 && this->_isWh1000Xm6())
+	if (!isV1 && this->_usesTenBandEq())
 	{
 		// SET 58 04 a0 <count> <b1..bN>, raw 0..12, no clear-bass slot.
 		std::vector<int> raw(bands.begin(), bands.end());
@@ -412,7 +419,7 @@ int Headphones::getEqualizerBandCount()
 bool Headphones::isTenBandEqualizer()
 {
 	std::lock_guard guard(this->_propertyMtx);
-	return this->_conn.getProtocolVersion() == SonyProtocolVersion::V2 && this->_isWh1000Xm6();
+	return this->_conn.getProtocolVersion() == SonyProtocolVersion::V2 && this->_usesTenBandEq();
 }
 
 void Headphones::requestDsee()
@@ -469,16 +476,19 @@ void Headphones::requestAmbientState()
 		// The WH-1000XM6 answers 66 17 with all zeros in every mode - parsing that as "off" is what snapped its
 		// UI back to Off (issue #11). It reports the same first seven bytes (plus two trailing ones) under
 		// inquired type 0x19, verified on fw 3.1.5 (marconvcm/sony-device-center#74).
-		unsigned char inquired = this->_isWh1000Xm6() ? V2Command::NCASM_TYPE_XM6 : V2Command::NCASM_TYPE;
+		const bool dualSingle = this->_isWh1000Xm4c();
+		unsigned char inquired = dualSingle ? V2Command::NCASM_TYPE_DUAL_SINGLE : this->_isWh1000Xm6() ? V2Command::NCASM_TYPE_XM6 : V2Command::NCASM_TYPE;
 		auto resp = this->_conn.sendCommandAndReadResponse({ 0x66, (char)inquired }, 0x67, inquired);
 		// Byte [2] is always 01 in a real reply; anything else (like the XM6's zeroed 0x17 answer) is not state.
-		if (resp.size() >= 7 && resp[2] == 0x01)
+		const size_t voiceIndex = dualSingle ? 6 : 5;
+		if (resp.size() >= voiceIndex + 2 && resp[2] == 0x01)
 		{
 			bool on = resp[3] != 0;
 			bool ambient = resp[4] != 0;
-			bool voice = resp[5] != 0;
-			int level = (unsigned char)resp[6];
+			bool voice = resp[voiceIndex] != 0;
+			int level = (unsigned char)resp[voiceIndex + 1];
 			std::lock_guard guard(this->_propertyMtx);
+			if (level > 0) this->_storedAmbientLevel = level;
 			// A change the user just made may not be on the wire yet - the UI writes the desired values
 			// and only then queues the send - and this reply was produced before it. Adopting it would
 			// both revert the user's choice and clear the pending change (isChanged() goes false), so the
@@ -998,7 +1008,27 @@ void Headphones::setChanges()
 			// v2 has no separate "disabled" level - NC vs Ambient Sound is its own field, and level is 1-based.
 			char asmLevel = static_cast<char>(asmLevelProperty.desired > 0 ? asmLevelProperty.desired : 1);
 
-			this->_conn.sendCommand(CommandSerializer::serializeNcAndAsmSettingV2(
+			if (this->_isWh1000Xm4c())
+			{
+				const bool ambient = asmLevelProperty.desired > 0;
+				int level;
+				{
+					std::lock_guard guard(this->_propertyMtx);
+					if (ambient) this->_storedAmbientLevel = asmLevelProperty.desired;
+					level = this->_storedAmbientLevel;
+				}
+				this->_conn.sendCommand({
+					(char)static_cast<unsigned char>(COMMAND_TYPE::NCASM_SET_PARAM),
+					(char)V2Command::NCASM_TYPE_DUAL_SINGLE,
+					0x01,
+					(char)(ambientSoundControl.desired ? 0x01 : 0x00),
+					(char)(ambient ? 0x01 : 0x00),
+					(char)V2Command::NC_VALUE_DUAL,
+					(char)(focusOnVoice.desired ? 0x01 : 0x00),
+					(char)level
+				});
+			}
+			else this->_conn.sendCommand(CommandSerializer::serializeNcAndAsmSettingV2(
 				ambientSoundControl.desired ? NC_ASM_EFFECT::ON : NC_ASM_EFFECT::OFF,
 				asmLevelProperty.desired > 0 ? NC_ASM_SETTING_TYPE_V2::AMBIENT_SOUND : NC_ASM_SETTING_TYPE_V2::NOISE_CANCELLING,
 				focusOnVoice.desired ? ASM_ID::VOICE : ASM_ID::NORMAL,
