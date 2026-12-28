@@ -177,6 +177,14 @@ cd Client && mkdir build && cd build
 cmake .. && cmake --build . --config Release
 ```
 
+**Windows tray mode** (optional, for builds from this branch)
+
+Run `SonyBridge.exe --tray` to keep the app running when you close the window.
+Click the headphones icon to reopen it, or right-click and choose **Exit SonyBridge** to quit.
+To start in the tray at sign-in, put a shortcut in `shell:startup` and append
+` --minimized` after the quoted executable path in its Target field.
+Launching without either flag keeps the usual close-to-quit behavior.
+
 **Linux** (`sudo apt install libbluetooth-dev libglfw3-dev libdbus-1-dev`):
 ```sh
 cd Client && mkdir build && cd build

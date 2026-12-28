@@ -1,4 +1,56 @@
 #include "WindowsGUI.h"
+#include <shellapi.h>
+
+namespace {
+constexpr UINT trayMessage = WM_APP + 11;
+const UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+NOTIFYICONDATAW tray{};
+
+// Draw a white headset on blue at the current notification icon size.
+HICON headsetIcon()
+{
+	const int n = GetSystemMetrics(SM_CXSMICON);
+	BITMAPINFO bi{};
+	bi.bmiHeader = {sizeof(BITMAPINFOHEADER), n, -n, 1, 32, BI_RGB};
+	void* bits = nullptr;
+	HBITMAP color = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+	if (!color) return nullptr;
+	for (int y = 0; y < n; ++y)
+		for (int x = 0; x < n; ++x)
+		{
+			const double dx = (x + .5) * 16 / n - 8, dy = (y + .5) * 16 / n - 8;
+			const double r = dx*dx + dy*dy;
+			const bool band = dy <= 0 && r >= 12 && r <= 26;
+			const bool cups = dy > -1 && dy < 4.5 && dx*dx >= 5 && dx*dx <= 26;
+			static_cast<DWORD*>(bits)[y*n+x] = r > 63 ? 0 : (band || cups ? 0xffffffff : 0xff2268db);
+		}
+	HBITMAP mask = CreateBitmap(n, n, 1, 1, nullptr);
+	ICONINFO ii{TRUE, 0, 0, mask, color};
+	HICON icon = CreateIconIndirect(&ii);
+	DeleteObject(color);
+	DeleteObject(mask);
+	return icon;
+}
+
+bool addTray(HWND window)
+{
+	tray.cbSize = sizeof(tray);
+	tray.hWnd = window;
+	tray.uID = 1;
+	tray.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+	tray.uCallbackMessage = trayMessage;
+	if (!tray.hIcon) tray.hIcon = headsetIcon();
+	if (!tray.hIcon) tray.hIcon = CopyIcon(LoadIconW(nullptr, IDI_APPLICATION));
+	lstrcpyW(tray.szTip, L"SonyBridge");
+	return Shell_NotifyIconW(NIM_MODIFY, &tray) || Shell_NotifyIconW(NIM_ADD, &tray);
+}
+
+void restoreBridge(HWND window)
+{
+	ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);
+	SetForegroundWindow(window);
+}
+}
 
 /*
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -14,7 +66,7 @@ static ID3D11DeviceContext* g_pd3dDeviceContext = NULL;
 static IDXGISwapChain* g_pSwapChain = NULL;
 static ID3D11RenderTargetView* g_mainRenderTargetView = NULL;
 
-void EnterGUIMainLoop(BluetoothWrapper bt)
+void EnterGUIMainLoop(BluetoothWrapper bt, bool useTray, bool minimized)
 {
 	//Kinda broken but it works :)
 	ShowWindow(GetConsoleWindow(), SW_HIDE); //SW_RESTORE to bring back
@@ -34,7 +86,10 @@ void EnterGUIMainLoop(BluetoothWrapper bt)
 	}
 
 	// Show the window
-	::ShowWindow(hwnd, SW_SHOWDEFAULT);
+	if (useTray) SetPropW(hwnd, L"SonyBridgeTray", reinterpret_cast<HANDLE>(1));
+	const bool inTray = useTray && addTray(hwnd);
+	if (!inTray || !minimized)
+		::ShowWindow(hwnd, SW_SHOWDEFAULT);
 	::UpdateWindow(hwnd);
 
 	// Setup Dear ImGui context
@@ -79,6 +134,12 @@ void EnterGUIMainLoop(BluetoothWrapper bt)
 		}
 
 
+		// Keep the connection lifecycle running without drawing hidden frames.
+		if (useTray && (!IsWindowVisible(hwnd) || IsIconic(hwnd)))
+		{
+			MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
+			continue;
+		}
 		g_pd3dDeviceContext->OMSetRenderTargets(1, &g_mainRenderTargetView, NULL);
 		g_pd3dDeviceContext->ClearRenderTargetView(g_mainRenderTargetView, (float*)&WINDOW_COLOR);
 		ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -94,6 +155,8 @@ void EnterGUIMainLoop(BluetoothWrapper bt)
 		}
 	}
 
+	if (useTray) Shell_NotifyIconW(NIM_DELETE, &tray);
+	if (tray.hIcon) DestroyIcon(tray.hIcon);
 	// Cleanup
 	ImGui_ImplDX11_Shutdown();
 	ImGui_ImplWin32_Shutdown();
@@ -174,8 +237,39 @@ namespace WindowsGUIInternal
 		if (ImGui_ImplWin32_WndProcHandler(hWnd, msg, wParam, lParam))
 			return true;
 
+		if (taskbarCreated && msg == taskbarCreated && GetPropW(hWnd, L"SonyBridgeTray"))
+		{
+			if (!addTray(hWnd) && !IsWindowVisible(hWnd))
+				ShowWindow(hWnd, SW_SHOWMINNOACTIVE);
+			return 0;
+		}
 		switch (msg)
 		{
+		case WM_CLOSE:
+			if (!GetPropW(hWnd, L"SonyBridgeTray")) break;
+			ShowWindow(hWnd, addTray(hWnd) ? SW_HIDE : SW_MINIMIZE);
+			return 0;
+		case trayMessage:
+			if (lParam == WM_LBUTTONUP)
+				restoreBridge(hWnd);
+			else if (lParam == WM_RBUTTONUP)
+			{
+				POINT p{};
+				GetCursorPos(&p);
+				HMENU menu = CreatePopupMenu();
+				AppendMenuW(menu, MF_STRING, 1, L"Open SonyBridge");
+				AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+				AppendMenuW(menu, MF_STRING, 2, L"Exit SonyBridge");
+				SetMenuDefaultItem(menu, 1, FALSE);
+				SetForegroundWindow(hWnd);
+				int choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+					p.x, p.y, 0, hWnd, nullptr);
+				DestroyMenu(menu);
+				PostMessageW(hWnd, WM_NULL, 0, 0);
+				if (choice == 1) restoreBridge(hWnd);
+				if (choice == 2) PostQuitMessage(0);
+			}
+			return 0;
 		case WM_SIZE:
 			if (g_pd3dDevice != NULL && wParam != SIZE_MINIMIZED)
 			{
@@ -189,6 +283,7 @@ namespace WindowsGUIInternal
 				return 0;
 			break;
 		case WM_DESTROY:
+			RemovePropW(hWnd, L"SonyBridgeTray");
 			::PostQuitMessage(0);
 			return 0;
 		}

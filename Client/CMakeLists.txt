@@ -99,7 +99,7 @@ if (WIN32)
 
     # Non-MSVC toolchains have no #pragma comment(lib, ...), so name every import library here.
     target_link_libraries(SonyHeadphonesClient
-        PRIVATE d3d11 dxgi d3dcompiler
+        PRIVATE d3d11 dxgi d3dcompiler shell32 gdi32
         ws2_32 rpcrt4 bthprops
         dwmapi          # imgui_impl_win32.cpp
     )
