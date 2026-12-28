@@ -10,6 +10,9 @@
 #include "SingleInstanceFuture.h"
 #include "CascadiaCodeFont.h"
 #include "Headphones.h"
+#if defined(_WIN32)
+#include "windows/AutoConnect.h"
+#endif
 
 #include <future>
 #include <array>
@@ -68,15 +71,13 @@ private:
 
 	bool _isV2() { return _bt.getProtocolVersion() == SonyProtocolVersion::V2; }
 
+#if defined(_WIN32)
+	AutoConnect _auto;
+	void _tryAutoConnect(const std::vector<BluetoothDevice>& devices);
+	void _rememberDevice(const std::string& address);
+#endif
 	BluetoothDevice _connectedDevice;
 	BluetoothWrapper _bt;
-	SingleInstanceFuture<std::vector<BluetoothDevice>> _connectedDevicesFuture;
-	SingleInstanceFuture<void> _sendCommandFuture;
-	SingleInstanceFuture<void> _featureCommandFuture;
-	SingleInstanceFuture<void> _refreshFuture;
-	SingleInstanceFuture<void> _probeFuture;
-	SingleInstanceFuture<void> _pollFuture;
-	SingleInstanceFuture<void> _connectFuture;
 	TimedMessageQueue _mq;
 	Headphones _headphones;
 
@@ -105,6 +106,15 @@ private:
 	int _uiVptType = 0;
 
 	std::map<std::string, DeviceTexture> _deviceTextures;
+
+	// Join asynchronous tasks before destroying any of the state they access.
+	SingleInstanceFuture<std::vector<BluetoothDevice>> _connectedDevicesFuture;
+	SingleInstanceFuture<void> _sendCommandFuture;
+	SingleInstanceFuture<void> _featureCommandFuture;
+	SingleInstanceFuture<void> _refreshFuture;
+	SingleInstanceFuture<void> _probeFuture;
+	SingleInstanceFuture<void> _pollFuture;
+	SingleInstanceFuture<void> _connectFuture;
 };
 
 template <typename F>

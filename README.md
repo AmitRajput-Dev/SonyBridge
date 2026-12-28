@@ -125,6 +125,11 @@ or [**Download .app**](https://github.com/AmitRajput-Dev/SonyBridge/releases/lat
 </tr>
 </table>
 
+**Windows auto-connect** (source builds) — Connect once, then select **Auto-connect to this device**.
+SonyBridge remembers one Bluetooth address in your Windows user profile. It waits for Windows
+to connect the headset and retries while the app runs. **Disconnect** pauses retries until the headset
+goes offline or the app restarts. **Disable auto-connect** forgets the preference.
+
 > 💡 After launching, **connect your headphones in your OS Bluetooth settings first**, then open SonyBridge and hit *Connect*. Keep audio playing — Sony headsets drop the control link when idle to save power.
 
 <details>
