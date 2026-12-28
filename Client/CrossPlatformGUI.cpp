@@ -43,6 +43,7 @@ bool CrossPlatformGUI::performGUIPass()
 	if (this->_bt.isConnected())
 	{
 		this->_pumpConnectionState();
+		if (!this->_bt.isConnected()) this->_synced = false;
 
 		if (this->_synced)
 		{
@@ -89,10 +90,93 @@ void CrossPlatformGUI::_drawErrors()
 	ImGui::Spacing();
 }
 
+#if defined(_WIN32)
+static constexpr char preferencesKey[] = "Software\\SonyBridge";
+static constexpr char preferredValue[] = "AutoConnectAddress";
+
+void CrossPlatformGUI::_tryAutoConnect(const std::vector<BluetoothDevice>& devices)
+{
+	if (_auto.preferred.empty() || _bt.isConnected() || _connectFuture.valid()) return;
+
+	// Retire the previous session before giving any worker a new socket.
+	for (auto* job : {&_refreshFuture, &_probeFuture, &_pollFuture, &_sendCommandFuture, &_featureCommandFuture})
+	{
+		if (!job->valid()) continue;
+		if (!job->ready()) return;
+		try { job->get(); } catch (const std::exception&) {} // Old socket was closed.
+	}
+
+	if (const auto* device = _auto.choose(devices, ImGui::GetTime()))
+	{
+		_connectedDevice = *device;
+		_initialized = false;
+		_eqBandsNeedSync = false;
+		_connectFuture.setFromAsync([this]() { _bt.connect(_connectedDevice.mac); });
+	}
+}
+
+void CrossPlatformGUI::_rememberDevice(const std::string& address)
+{
+	const auto result = address.empty()
+		? RegDeleteKeyValueA(HKEY_CURRENT_USER, preferencesKey, preferredValue)
+		: RegSetKeyValueA(HKEY_CURRENT_USER, preferencesKey, preferredValue, REG_SZ,
+			address.c_str(), static_cast<DWORD>(address.size() + 1));
+	if (result != ERROR_SUCCESS && !(address.empty() && result == ERROR_FILE_NOT_FOUND))
+	{
+		_mq.addMessage("Could not save the auto-connect preference.");
+		return;
+	}
+	_auto.preferred = address;
+	_auto.paused = false;
+}
+#endif
+
 void CrossPlatformGUI::_drawDeviceDiscovery()
 {
 	static std::vector<BluetoothDevice> connectedDevices;
 	static int selectedDevice = -1;
+
+	// Finish background work even when the discovery card is scrolled out of view.
+	if (_connectFuture.ready())
+	{
+		try { _connectFuture.get(); }
+		catch (const std::exception& error)
+		{
+			_bt.disconnect();
+			_mq.addMessage(error.what());
+		}
+	}
+
+	if (_connectedDevicesFuture.ready())
+	{
+		try
+		{
+			const std::string selection = selectedDevice < 0 ? "" : connectedDevices[selectedDevice].mac;
+			connectedDevices = _connectedDevicesFuture.get();
+			selectedDevice = -1;
+			for (size_t i = 0; i < connectedDevices.size(); ++i)
+				if (connectedDevices[i].mac == selection) selectedDevice = static_cast<int>(i);
+#if defined(_WIN32)
+			if (selectedDevice < 0)
+				_tryAutoConnect(connectedDevices);
+#endif
+		}
+		catch (const std::exception& error)
+		{
+			_mq.addMessage(error.what());
+#if defined(_WIN32)
+			_auto.nextScan = ImGui::GetTime() + 15;
+#endif
+		}
+	}
+#if defined(_WIN32)
+	if (!_bt.isConnected() && !_connectFuture.valid() && !_connectedDevicesFuture.valid()
+		&& _auto.due(ImGui::GetTime()))
+	{
+		_auto.nextScan = ImGui::GetTime() + 3;
+		_connectedDevicesFuture.setFromAsync([this]() { return _bt.getConnectedDevices(); });
+	}
+#endif
 
 	if (!this->_beginCard("##discovery")) { this->_endCard(); return; }
 
@@ -100,9 +184,17 @@ void CrossPlatformGUI::_drawDeviceDiscovery()
 	{
 		ImGui::Text("Connected to %s", this->_connectedDevice.name.c_str());
 		ImGui::Spacing();
+#if defined(_WIN32)
+		bool remember = _auto.preferred == _connectedDevice.mac;
+		if (ImGui::Checkbox("Auto-connect to this device", &remember))
+			_rememberDevice(remember ? _connectedDevice.mac : "");
+#endif
 		if (ImGui::Button("Disconnect"))
 		{
 			selectedDevice = -1;
+#if defined(_WIN32)
+			_auto.paused = _auto.preferred == _connectedDevice.mac;
+#endif
 			this->_bt.disconnect();
 		}
 		this->_endCard();
@@ -110,6 +202,10 @@ void CrossPlatformGUI::_drawDeviceDiscovery()
 	}
 
 	this->_cardTitle("Select a device");
+#if defined(_WIN32)
+	if (!_auto.preferred.empty() && ImGui::Button("Disable auto-connect"))
+		_rememberDevice("");
+#endif
 
 	int temp = 0;
 	for (const auto& device : connectedDevices)
@@ -120,57 +216,25 @@ void CrossPlatformGUI::_drawDeviceDiscovery()
 
 	ImGui::Spacing();
 
-	if (this->_connectFuture.valid())
-	{
-		if (this->_connectFuture.ready())
-		{
-			try
-			{
-				this->_connectFuture.get();
-			}
-			catch (const RecoverableException& exc)
-			{
-				if (exc.shouldDisconnect)
-					this->_bt.disconnect();
-				this->_mq.addMessage(exc.what());
-			}
-		}
-		else
-		{
-			ImGui::Text("Connecting %c", "|/-\\"[(int)(ImGui::GetTime() / 0.05f) & 3]);
-		}
-	}
+	if (_connectFuture.valid())
+		ImGui::Text("Connecting %c", "|/-\\"[(int)(ImGui::GetTime() / 0.05f) & 3]);
 	else if (ImGui::Button("Connect"))
 	{
 		if (selectedDevice != -1)
 		{
 			this->_connectedDevice = connectedDevices[selectedDevice];
+			selectedDevice = -1;
+#if defined(_WIN32)
+			_auto.paused = false;
+#endif
 			this->_connectFuture.setFromAsync([this]() { this->_bt.connect(this->_connectedDevice.mac); });
 		}
 	}
 
 	ImGui::SameLine();
 
-	if (this->_connectedDevicesFuture.valid())
-	{
-		if (this->_connectedDevicesFuture.ready())
-		{
-			try
-			{
-				connectedDevices = this->_connectedDevicesFuture.get();
-			}
-			catch (const RecoverableException& exc)
-			{
-				if (exc.shouldDisconnect)
-					this->_bt.disconnect();
-				this->_mq.addMessage(exc.what());
-			}
-		}
-		else
-		{
-			ImGui::Text("Discovering %c", "|/-\\"[(int)(ImGui::GetTime() / 0.05f) & 3]);
-		}
-	}
+	if (_connectedDevicesFuture.valid())
+		ImGui::TextUnformatted("Discovering...");
 	else if (ImGui::Button("Refresh devices"))
 	{
 		selectedDevice = -1;
@@ -233,7 +297,19 @@ void CrossPlatformGUI::_pumpConnectionState()
 	// Poll the button-changeable ASM state so the app reflects changes made on the headphone itself.
 	if (this->_pollFuture.valid() && this->_pollFuture.ready())
 	{
-		try { this->_pollFuture.get(); } catch (const std::exception&) {}
+		try { this->_pollFuture.get(); }
+#if defined(_WIN32)
+		catch (const RecoverableException& error)
+		{
+			if (error.shouldDisconnect && _auto.preferred == _connectedDevice.mac)
+			{
+				_bt.disconnect();
+				_probed = false;
+				return;
+			}
+		}
+#endif
+		catch (const std::exception&) {}
 		if (!this->_sendCommandFuture.valid())
 		{
 			this->_uiAsmOn = this->_headphones.getAmbientSoundControl();
@@ -708,6 +784,13 @@ void CrossPlatformGUI::_applyTheme()
 
 CrossPlatformGUI::CrossPlatformGUI(BluetoothWrapper bt) : _bt(std::move(bt)), _headphones(_bt)
 {
+#if defined(_WIN32)
+	char address[18]{};
+	DWORD size = sizeof(address);
+	if (RegGetValueA(HKEY_CURRENT_USER, preferencesKey, preferredValue, RRF_RT_REG_SZ,
+		nullptr, address, &size) == ERROR_SUCCESS && size == sizeof(address))
+		_auto.preferred = address;
+#endif
 	this->_applyTheme();
 
 	ImGuiIO& io = ImGui::GetIO();

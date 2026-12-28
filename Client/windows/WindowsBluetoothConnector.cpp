@@ -162,7 +162,15 @@ std::vector<BluetoothDevice> WindowsBluetoothConnector::getConnectedDevices()
 
 	do {
 		dev_search_params.hRadio = radio;
-		devsInRadio = _findDevicesInRadio(&dev_search_params);
+		try { devsInRadio = _findDevicesInRadio(&dev_search_params); }
+		catch (...)
+		{
+			CloseHandle(radio);
+			BluetoothFindRadioClose(radioFindHandle);
+			throw;
+		}
+		// BluetoothFindRadioClose only releases the enumeration, not each radio.
+		CloseHandle(radio);
 		res.insert(res.end(), devsInRadio.begin(), devsInRadio.end());
 	} while (BluetoothFindNextRadio(radioFindHandle, &radio));
 
