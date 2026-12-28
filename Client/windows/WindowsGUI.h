@@ -25,7 +25,7 @@
 // Forward declare message handler from imgui_impl_win32.cpp
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-void EnterGUIMainLoop(BluetoothWrapper bt);
+void EnterGUIMainLoop(BluetoothWrapper bt, bool useTray, bool minimized);
 void DisplayErrorMessagebox(const std::string& message);
 
 namespace WindowsGUIInternal
